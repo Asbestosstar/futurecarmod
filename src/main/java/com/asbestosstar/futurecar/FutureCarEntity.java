@@ -44,11 +44,11 @@ public class FutureCarEntity extends Boat {
 public void tick() {
     super.baseTick();
 
-    // Opcional: mantener lógica simple de daño/hurt similar al Boat original
+    // Optional: keep Boat-like damage logic
     if (this.getHurtTime() > 0) this.setHurtTime(this.getHurtTime() - 1);
     if (this.getDamage() > 0.0F) this.setDamage(this.getDamage() - 1.0F);
 
-    // Control de giro (más lento si vamos rápido)
+    // Steering slower at high speed
     float yaw = this.getYRot();
     Vec3 vel = this.getDeltaMovement();
     double horizSpeed = Math.hypot(vel.x, vel.z);
@@ -58,42 +58,68 @@ public void tick() {
     if (this.inputRight) yaw += turn;
     this.setYRot(yaw);
 
-    // Aceleración / marcha atrás
+    // Throttle target
     double target = 0.0D;
     if (this.inputForward) target += ACCEL;
     if (this.inputBack)    target -= REVERSE_ACC;
 
-    // Suavizado del throttle
-    this.throttle = Mth.clamp((float)(this.throttle + (target - this.throttle) * 0.2F), (float)-REVERSE_ACC, (float)MAX_SPEED);
+    // Smooth throttle
+    this.throttle = Mth.clamp(
+        (float)(this.throttle + (target - this.throttle) * 0.2F),
+        (float)-REVERSE_ACC, (float)MAX_SPEED
+    );
 
     double rad = Math.toRadians(this.getYRot());
     double ax = -Math.sin(rad) * this.throttle;
     double az =  Math.cos(rad) * this.throttle;
 
-    // Detectar "vuelo" si la velocidad horizontal es alta
+    // Predict flying condition based on next horizontal speed
     boolean flying = Math.hypot(vel.x + ax, vel.z + az) > FLY_THRESHOLD;
+
     if (flying) {
-        this.setNoGravity(true);  // No gravity when flying
-        vel = vel.add(ax, FLY_LIFT, az);
-        vel = vel.multiply(AIR_FRICTION, 1.0D, AIR_FRICTION);
+        this.setNoGravity(true);
 
-        // If not moving forward, apply a slight downward force to simulate descent
+        // --- Cap height to ground + 15 ---
+        int gx = Mth.floor(this.getX());
+        int gz = Mth.floor(this.getZ());
+        // Use MOTION_BLOCKING_NO_LEAVES so we consider solid ground / fluids like Boat does
+        int groundY = this.level().getHeight(
+            net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, gx, gz
+        );
+        double maxY = groundY + 15.0D;
+
+        // Vertical control:
+        // Only add lift when holding forward AND we’re under the cap
+        double liftY = 0.0D;
+        if (this.inputForward && this.getY() + 0.25D < maxY) {
+            liftY += FLY_LIFT; // climb only while pressing forward
+        }
+
+        // If not pressing forward, gently descend
         if (!this.inputForward) {
-            vel = vel.add(0.0D, -0.02D, 0.0D);  // Apply gentle downward force when not moving forward
+            liftY -= 0.03D; // gentle sink when coasting in air
         }
 
-        // Limit the maximum height to 15 blocks
-        if (this.getY() > 15.0D) {  // Max height cap set to 15 blocks
-            vel = vel.add(0.0D, -0.05D, 0.0D);  // Apply downward force if altitude exceeds 15 blocks
+        // If we are at/above the cap, prevent further ascent and bias downward a bit
+        if (this.getY() >= maxY) {
+            // Cancel upward velocity and nudge down to stick near the cap
+            if (vel.y > 0.0D) {
+                vel = new Vec3(vel.x, Math.min(vel.y, 0.0D), vel.z);
+            }
+            liftY -= 0.04D; // stronger downward bias at/above cap
         }
-        
+
+        // Apply forces & air drag
+        vel = vel.add(ax, liftY, az);
+        vel = vel.multiply(AIR_FRICTION, 1.0D, AIR_FRICTION);
     } else {
-        this.setNoGravity(false);  // Gravity is re-enabled when not flying
+        this.setNoGravity(false);
+        // Ground movement & friction
         vel = vel.add(ax, 0.0D, az);
         vel = vel.multiply(GROUND_FRICTION, 1.0D, GROUND_FRICTION);
     }
 
-    // Limitar velocidad horizontal
+    // Clamp horizontal speed
     double newH = Math.hypot(vel.x, vel.z);
     if (newH > MAX_SPEED) {
         double scale = MAX_SPEED / newH;
@@ -102,9 +128,8 @@ public void tick() {
 
     this.setDeltaMovement(vel);
     this.move(MoverType.SELF, this.getDeltaMovement());
-
-    // Los pasajeros serán posicionados por el motor; si quieres ajustes finos puedes llamar a positionRider(...)
 }
+
 
 
 
