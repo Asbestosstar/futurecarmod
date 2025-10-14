@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "futurecar:block/charger_block"
+    }
+  }
+}

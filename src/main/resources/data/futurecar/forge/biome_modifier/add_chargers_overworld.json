@@ -1,0 +1,8 @@
+{
+  "type": "forge:add_features",
+  "biomes": "#minecraft:is_overworld",
+  "features": [
+    "futurecar:charger_block_scatter"
+  ],
+  "step": "vegetal_decoration"
+}

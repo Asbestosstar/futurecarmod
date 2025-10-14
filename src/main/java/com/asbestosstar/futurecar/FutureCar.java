@@ -14,6 +14,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
@@ -47,22 +48,11 @@ public class FutureCar
     // Create a Deferred Register to hold CreativeModeTabs which will all be registered under the "examplemod" namespace
     public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
 
-    // Creates a new Block with the id "examplemod:example_block", combining the namespace and path
-    public static final RegistryObject<Block> EXAMPLE_BLOCK = BLOCKS.register("example_block", () -> new Block(BlockBehaviour.Properties.of().mapColor(MapColor.STONE)));
-    // Creates a new BlockItem with the id "examplemod:example_block", combining the namespace and path
-    public static final RegistryObject<Item> EXAMPLE_BLOCK_ITEM = ITEMS.register("example_block", () -> new BlockItem(EXAMPLE_BLOCK.get(), new Item.Properties()));
+ // In FutureCar.java, inside the class fields
+    public static final RegistryObject<Block> CHARGER_BLOCK = BLOCKS.register("charger_block", ChargerBlock::new);
+    public static final RegistryObject<Item> CHARGER_BLOCK_ITEM = ITEMS.register("charger_block", () -> new BlockItem(CHARGER_BLOCK.get(), new Item.Properties()));
 
-    // Creates a new food item with the id "examplemod:example_id", nutrition 1 and saturation 2
-    public static final RegistryObject<Item> EXAMPLE_ITEM = ITEMS.register("example_item", () -> new Item(new Item.Properties().food(new FoodProperties.Builder()
-            .alwaysEat().nutrition(1).saturationMod(2f).build())));
 
-    // Creates a creative tab with the id "examplemod:example_tab" for the example item, that is placed after the combat tab
-    public static final RegistryObject<CreativeModeTab> EXAMPLE_TAB = CREATIVE_MODE_TABS.register("example_tab", () -> CreativeModeTab.builder()
-            .withTabsBefore(CreativeModeTabs.COMBAT)
-            .icon(() -> EXAMPLE_ITEM.get().getDefaultInstance())
-            .displayItems((parameters, output) -> {
-                output.accept(EXAMPLE_ITEM.get()); // Add the example item to the tab. For your own tabs, this method is preferred over the event
-            }).build());
 
     
     public static final DeferredRegister<EntityType<?>> ENTITY = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, MODID);
@@ -75,17 +65,23 @@ public class FutureCar
     
     
     
+    public static final RegistryObject<Item> FUTURE_CAR_SUMMON = ITEMS.register("future_car_summon", () -> new FutureCarSpawn());
     
     
-    
-    
+    // Creates a creative tab with the id "examplemod:example_tab" for the example item, that is placed after the combat tab
+    public static final RegistryObject<CreativeModeTab> EXAMPLE_TAB = CREATIVE_MODE_TABS.register("future_car_group", () -> CreativeModeTab.builder()
+            .withTabsBefore(CreativeModeTabs.COMBAT)
+            .icon(() -> CHARGER_BLOCK_ITEM.get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                output.accept(FUTURE_CAR_SUMMON.get()); // Add the example item to the tab. For your own tabs, this method is preferred over the event
+                output.accept(CHARGER_BLOCK_ITEM.get());
+            }).build());
+
     
     public FutureCar(FMLJavaModLoadingContext context)
     {
         IEventBus modEventBus = context.getModEventBus();
 
-        // Register the commonSetup method for modloading
-        modEventBus.addListener(this::commonSetup);
 
         // Register the Deferred Register to the mod event bus so blocks get registered
         BLOCKS.register(modEventBus);
@@ -108,18 +104,47 @@ public class FutureCar
         
     }
 
-    private void commonSetup(final FMLCommonSetupEvent event)
-    {
-        // Some common setup code
-        LOGGER.info("HELLO FROM COMMON SETUP");
+    private static final int TICK_INTERVAL = 200; // 10s
+    private static int ticker = 0;
 
+    @SubscribeEvent
+    public static void onWorldTick(net.minecraftforge.event.TickEvent.LevelTickEvent e) {
+        if (e.phase != net.minecraftforge.event.TickEvent.Phase.END) return;
+        if (!(e.level instanceof net.minecraft.server.level.ServerLevel level)) return;
+        if (!level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD)) return;
+
+        if (++ticker % TICK_INTERVAL != 0) return;
+
+        for (net.minecraft.server.level.ServerPlayer player : level.players()) {
+            if (level.random.nextFloat() > 0.25f) continue; // 25% chance per check
+
+            int dx = 32 + level.random.nextInt(16);
+            int dz = 32 + level.random.nextInt(16);
+            if (level.random.nextBoolean()) dx = -dx;
+            if (level.random.nextBoolean()) dz = -dz;
+
+            int x = net.minecraft.util.Mth.floor(player.getX() + dx);
+            int z = net.minecraft.util.Mth.floor(player.getZ() + dz);
+            int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            net.minecraft.core.BlockPos pos = new net.minecraft.core.BlockPos(x, y, z);
+
+            int nearby = level.getEntitiesOfClass(FutureCarEntity.class, new net.minecraft.world.phys.AABB(pos).inflate(48)).size();
+            if (nearby >= 3) continue;
+
+            FutureCarEntity car = FutureCar.FUTURECAR.get().create(level);
+            if (car != null) {
+                car.moveTo(x + 0.5, y + 0.1, z + 0.5, level.random.nextFloat() * 360f, 0f);
+                level.addFreshEntity(car);
+            }
+        }
     }
+
 
     // Add the example block item to the building blocks tab
     private void addCreative(BuildCreativeModeTabContentsEvent event)
     {
         if (event.getTabKey() == CreativeModeTabs.BUILDING_BLOCKS)
-            event.accept(EXAMPLE_BLOCK_ITEM);
+            event.accept(CHARGER_BLOCK_ITEM);
     }
 
     // You can use SubscribeEvent and let the Event Bus discover methods to call
@@ -127,7 +152,6 @@ public class FutureCar
     public void onServerStarting(ServerStartingEvent event)
     {
         // Do something when the server starts
-        LOGGER.info("HELLO from server starting");
     }
 
     // You can use EventBusSubscriber to automatically register all static methods in the class annotated with @SubscribeEvent
@@ -141,10 +165,7 @@ public class FutureCar
     	@SubscribeEvent
         public static void onClientSetup(FMLClientSetupEvent event)
         {
-            // Some client setup code
-            LOGGER.info("HELLO FROM CLIENT SETUP");
-            LOGGER.info("MINECRAFT NAME >> {}", Minecraft.getInstance().getUser().getName());
-        
+
     }
     	
     	
@@ -153,11 +174,10 @@ public class FutureCar
         public static void onRenderRegister(EntityRenderersEvent event)
         {
 
-        	LOGGER.info("HELLO from render starting");
 
         	
-            //EntityRenderers.register(FUTURECAR.get(), FutureCarRenderer::new);
-            EntityRenderers.register(FUTURECAR.get(), BoatFutureCarRenderer::new);
+            EntityRenderers.register(FUTURECAR.get(), FutureCarRenderer::new);
+            //EntityRenderers.register(FUTURECAR.get(), BoatFutureCarRenderer::new);
 
         	
         }
